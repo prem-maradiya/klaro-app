@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/build_config.dart';
 import '../models/expense.dart';
@@ -359,12 +360,17 @@ class ExpenseProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> initialize() async {
+  /// [mayAsk] is false when the user chose "Not now" on the data disclosure:
+  /// Klaro then never shows a permission prompt, but still uses any access
+  /// they grant later from the phone's settings.
+  Future<void> initialize({bool mayAsk = true}) async {
     await _loadLocal();
     await _loadPendingDeletes();
 
     // Load contacts first so SMS parsing can auto-label payments to known people.
-    await ContactsService.instance.initialize();
+    if (mayAsk || await Permission.contacts.isGranted) {
+      await ContactsService.instance.initialize();
+    }
 
     // Background-captured payments were parsed WITHOUT contacts loaded — apply
     // them now so friend payments get the contact name + Personal category.
@@ -381,7 +387,8 @@ class ExpenseProvider extends ChangeNotifier {
         _addExpense(expense);
       };
 
-      smsReady = await SmsService.instance.initialize();
+      smsReady = (mayAsk || await Permission.sms.isGranted) &&
+          await SmsService.instance.initialize();
 
       // Pick up any SMS that arrived while neither the app nor the background
       // receiver was alive (Vivo kills it sometimes).

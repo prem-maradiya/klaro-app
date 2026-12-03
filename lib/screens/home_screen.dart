@@ -17,6 +17,7 @@ import '../widgets/klaro_button.dart';
 import '../widgets/oneoff_sheet.dart';
 import '../widgets/spending_chart.dart';
 import 'budgets_screen.dart';
+import 'data_disclosure_screen.dart';
 import 'label_screen.dart';
 import 'main_shell.dart';
 
@@ -54,13 +55,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _init() async {
     final provider = context.read<ExpenseProvider>();
-    await provider.initialize();
+    final mayAsk = await _disclosureAccepted();
+    if (!mounted) return;
+    await provider.initialize(mayAsk: mayAsk);
     // Post-login: if this device has no local history yet (fresh install / new
     // device), pull the account's transactions from the backend so they show
     // immediately instead of waiting on an SMS re-scan.
     await provider.hydrateFromBackend();
     if (mounted) setState(() => _initialized = true);
     _maybeRequestBackgroundPermission();
+  }
+
+  static const _disclosureKey = 'data_disclosure_v1';
+
+  /// Show the SMS/contacts disclosure once, before any permission prompt
+  /// (a Google Play requirement). Returns whether permission prompts may be
+  /// shown. People who already granted access in an earlier version have
+  /// consented through Android, so they are not interrupted.
+  Future<bool> _disclosureAccepted() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_disclosureKey);
+    if (saved != null) return saved == 'accepted';
+
+    final alreadyGranted = kSmsEnabled
+        ? await Permission.sms.isGranted
+        : await Permission.contacts.isGranted;
+    if (alreadyGranted) {
+      await prefs.setString(_disclosureKey, 'accepted');
+      return true;
+    }
+    if (!mounted) return false;
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => const DataDisclosureScreen(),
+        )) ??
+        false;
+    await prefs.setString(_disclosureKey, ok ? 'accepted' : 'declined');
+    return ok;
   }
 
   // Ask once to ignore battery optimization so SMS keep being caught in the
@@ -76,7 +107,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await Permission.notification.request();
     }
 
-    if (!kSmsEnabled) return;
+    // Nothing runs in the background without SMS capture (Play build, or the
+    // user chose "Not now" on the disclosure), so there is nothing to protect.
+    if (!kSmsEnabled || !await Permission.sms.isGranted) return;
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool('battery_opt_asked') == true) return;
     await prefs.setBool('battery_opt_asked', true);
