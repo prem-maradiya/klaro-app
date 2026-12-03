@@ -6,9 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/build_config.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../services/auth_service.dart';
 import '../services/budget_pacing.dart';
 import '../services/budget_service.dart';
 import '../services/contacts_service.dart';
+import '../services/merchant_classifier.dart';
 import '../services/sms_service.dart';
 
 /// One month's total spend — `month` is the first day of that calendar month.
@@ -367,6 +369,9 @@ class ExpenseProvider extends ChangeNotifier {
     // Background-captured payments were parsed WITHOUT contacts loaded — apply
     // them now so friend payments get the contact name + Personal category.
     await _applyContacts();
+    // Then label whatever is still unlabelled (brands, shops, people, own
+    // accounts) — also clears the backlog an older build left behind.
+    await autoLabel();
 
     // Wire up live SMS handler — only on builds with SMS capture (the Play
     // build ships without it; see [kSmsEnabled]).
@@ -406,6 +411,7 @@ class ExpenseProvider extends ChangeNotifier {
     _expenses.clear();
     await _loadLocal();
     await _applyContacts();
+    await autoLabel();
     if (kSmsEnabled) await _catchUpFromInbox();
     syncNow();
   }
@@ -523,6 +529,111 @@ class ExpenseProvider extends ChangeNotifier {
       await _saveLocal();
       notifyListeners();
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Auto-labelling
+  // ---------------------------------------------------------------------------
+
+  /// The signed-in user, for spotting transfers to their own accounts. Google
+  /// sign-in fills `full_name`; email sign-up has only the address.
+  Owner? get _owner {
+    if (ownerOverride != null) return ownerOverride;
+    try {
+      final user = AuthService.instance.currentUser;
+      if (user == null) return null;
+      final meta = user.userMetadata ?? const {};
+      final name = meta['full_name'] ?? meta['name'];
+      return Owner(fullName: name is String ? name : null, email: user.email);
+    } catch (_) {
+      return null; // auth not initialised (tests, very early startup)
+    }
+  }
+
+  /// Lets tests supply the user without a Supabase session.
+  @visibleForTesting
+  Owner? ownerOverride;
+
+  /// Merchant names the bank gave → how they were labelled, from every
+  /// labelled payment. `upiId` keeps the bank's original wording even after
+  /// the user renames a payee, so a past label still recognises the next
+  /// payment to the same person or shop.
+  Map<String, Expense> _labeledPayees() {
+    final m = <String, Expense>{};
+    for (final e in _expenses) {
+      if (e.needsLabel || e.isIncome) continue;
+      final key = MerchantClassifier.payeeKey(e.upiId ?? e.merchant);
+      if (key.length >= 4) m.putIfAbsent(key, () => e);
+    }
+    return m;
+  }
+
+  static bool _skipAutoLabel(Expense e) =>
+      !e.needsLabel ||
+      e.isIncome ||
+      e.merchant == 'Unknown' ||
+      e.merchant.startsWith('Card') ||
+      e.merchant.startsWith('Bank ');
+
+  /// The labelled version of [e], or null to leave it for the user. A label
+  /// the user already gave the same payee wins over any guess.
+  Expense? _autoLabelOne(Expense e, Map<String, Expense> learned) {
+    if (_skipAutoLabel(e)) return null;
+    final raw = e.upiId ?? e.merchant;
+    final key = MerchantClassifier.payeeKey(raw);
+
+    Expense? prior = learned[key];
+    if (prior == null && key.length >= 10) {
+      for (final entry in learned.entries) {
+        if (MerchantClassifier.samePayee(entry.key, key)) {
+          prior = entry.value;
+          break;
+        }
+      }
+    }
+    if (prior != null && prior.category != null) {
+      // Copy the name only if the user chose it. When the earlier row still
+      // carries the bank's wording, keep this row's own — it may be the less
+      // truncated one ("AJINKYA SHIVANAND" vs "AJINKYA SHIVANA").
+      final renamed = MerchantClassifier.payeeKey(prior.merchant) !=
+          MerchantClassifier.payeeKey(prior.upiId ?? prior.merchant);
+      return e.copyWith(
+        merchant: renamed ? prior.merchant : null,
+        category: prior.category,
+        isLabeled: true,
+        dirty: e.id != null,
+      );
+    }
+
+    final c = MerchantClassifier.classify(
+        merchant: e.merchant, upi: e.upiId, owner: _owner);
+    if (c == null) return null;
+    return e.copyWith(
+      category: c.category,
+      isLabeled: true,
+      // Moving money between your own accounts isn't spending.
+      inBudget: c.selfTransfer ? false : null,
+      budgetReview: c.selfTransfer ? false : null,
+      dirty: e.id != null,
+    );
+  }
+
+  /// Label every still-unlabelled payment Klaro can be confident about, then
+  /// let the sync engine push the changes. Returns how many were labelled.
+  Future<int> autoLabel() async {
+    final learned = _labeledPayees();
+    var count = 0;
+    for (var i = 0; i < _expenses.length; i++) {
+      final labeled = _autoLabelOne(_expenses[i], learned);
+      if (labeled == null) continue;
+      _expenses[i] = labeled;
+      count++;
+    }
+    if (count > 0) {
+      await _saveLocal();
+      notifyListeners();
+    }
+    return count;
   }
 
   // ---------------------------------------------------------------------------
@@ -670,13 +781,17 @@ class ExpenseProvider extends ChangeNotifier {
   /// so post-migration the phone and server agree on ids.
   Future<void> hydrateFromBackend() async {
     if (_expenses.isNotEmpty) return;
-    final remote = await ApiService.instance.fetchExpenses(limit: 5000);
+    // Paged: the server caps one request at 1000 rows, and a single
+    // limit=5000 request now fails outright (422) — which used to mean a new
+    // phone silently restored nothing.
+    final remote = await ApiService.instance.fetchAllExpenses();
     if (remote == null || remote.isEmpty) return;
     _expenses
       ..clear()
       ..addAll(remote);
     await _saveLocal();
     notifyListeners();
+    if (await autoLabel() > 0) syncNow();
     await BudgetService.checkAlerts();
   }
 
@@ -780,14 +895,17 @@ class ExpenseProvider extends ChangeNotifier {
     await BudgetService.checkAlerts();
   }
 
-  Future<void> labelExpense({
+  /// Label [expense] and every other unlabelled payment to the same payee
+  /// (the bank's name for them, allowing for truncation). Returns how many
+  /// OTHER payments were labelled along with it.
+  Future<int> labelExpense({
     required Expense expense,
     required String merchant,
     required String category,
     bool? inBudget,
   }) async {
     final idx = _expenses.indexOf(expense);
-    if (idx == -1) return;
+    if (idx == -1) return 0;
 
     // Mark dirty until the backend confirms — un-synced expenses (id == null)
     // carry the edit in their eventual POST instead.
@@ -826,6 +944,31 @@ class ExpenseProvider extends ChangeNotifier {
         _scheduleRetry();
       }
     }
+
+    // The same payee's other unlabelled payments get the same label — one
+    // tap should clear "SHREE SAI KRUPA" from the tray, not one of its 78.
+    // Only unlabelled rows: a deliberate label elsewhere is never overwritten.
+    final key = expense.upiId ?? expense.merchant;
+    var others = 0;
+    for (var i = 0; i < _expenses.length; i++) {
+      final e = _expenses[i];
+      if (identical(e, updated) || !e.needsLabel || e.isIncome) continue;
+      if (!MerchantClassifier.samePayee(e.upiId ?? e.merchant, key)) continue;
+      _expenses[i] = e.copyWith(
+        merchant: merchant,
+        category: category,
+        isLabeled: true,
+        dirty: e.id != null,
+      );
+      others++;
+    }
+    if (others > 0) {
+      await _saveLocal();
+      notifyListeners();
+      BudgetService.checkAlerts();
+      syncNow();
+    }
+    return others;
   }
 
   Future<void> deleteExpense(Expense expense) async {
@@ -846,7 +989,10 @@ class ExpenseProvider extends ChangeNotifier {
     }
   }
 
-  void _addExpense(Expense expense) {
+  void _addExpense(Expense incoming) {
+    // Label it before it lands, so the first POST already carries the
+    // category and the transaction never flashes up as "needs label".
+    final expense = _autoLabelOne(incoming, _labeledPayees()) ?? incoming;
     // Newest first
     _expenses.insert(0, expense);
     _saveLocal().then((_) => BudgetService.checkAlerts());
@@ -866,6 +1012,7 @@ class ExpenseProvider extends ChangeNotifier {
 
     final idx = _expenses.indexOf(local);
     if (idx == -1) return true;
+    final keepOut = !local.inBudget && created.inBudget;
 
     // Adopt whatever the backend changed: it assigns an id, may auto-categorize
     // unknown merchants, applies any learned RENAME (your preferred name for
@@ -879,12 +1026,37 @@ class ExpenseProvider extends ChangeNotifier {
           ? created.category
           : null,
       isLabeled: created.isLabeled != local.isLabeled ? created.isLabeled : null,
-      inBudget: created.inBudget != local.inBudget ? created.inBudget : null,
-      budgetReview:
-          created.budgetReview != local.budgetReview ? created.budgetReview : null,
+      // The server decides budget inclusion on create and ignores the
+      // client's choice, so a payment the phone already held out (a transfer
+      // to the user's own account) would come back counted as spending.
+      // A local exclusion wins; [keepOut] re-sends it as a PATCH below.
+      inBudget: keepOut
+          ? null
+          : (created.inBudget != local.inBudget ? created.inBudget : null),
+      budgetReview: keepOut
+          ? null
+          : (created.budgetReview != local.budgetReview
+              ? created.budgetReview
+              : null),
+      dirty: keepOut ? true : null,
     );
     await _saveLocal();
     notifyListeners();
+    if (keepOut) {
+      final row = _expenses[idx];
+      final ok = await ApiService.instance.updateExpenseLabel(
+        id: row.id!,
+        merchant: row.merchant,
+        category: row.category ?? 'Other',
+        inBudget: row.inBudget,
+        budgetReview: row.budgetReview,
+      );
+      if (ok) {
+        final i = _expenses.indexWhere((x) => x.id == row.id);
+        if (i != -1) _expenses[i] = _expenses[i].copyWith(dirty: false);
+        await _saveLocal();
+      }
+    }
     return true;
   }
 

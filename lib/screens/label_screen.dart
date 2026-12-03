@@ -78,11 +78,18 @@ class _LabelCardState extends State<_LabelCard> {
       return;
     }
     setState(() => _saving = true);
-    await context.read<ExpenseProvider>().labelExpense(
+    final messenger = ScaffoldMessenger.of(context);
+    final others = await context.read<ExpenseProvider>().labelExpense(
           expense: widget.expense,
           merchant: merchant,
           category: _category,
         );
+    if (others > 0) {
+      messenger.showSnackBar(SnackBar(
+        content: Text('Also labeled $others more '
+            '${others == 1 ? 'payment' : 'payments'} to $merchant'),
+      ));
+    }
     if (mounted) setState(() => _saving = false);
   }
 

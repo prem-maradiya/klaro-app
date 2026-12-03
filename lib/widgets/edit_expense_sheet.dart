@@ -58,13 +58,20 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
       return;
     }
     setState(() => _saving = true);
-    await context.read<ExpenseProvider>().labelExpense(
+    final messenger = ScaffoldMessenger.of(context);
+    final others = await context.read<ExpenseProvider>().labelExpense(
           expense: widget.expense,
           merchant: merchant,
           category: _category,
           // Income never counts toward a spending budget — leave it untouched.
           inBudget: widget.expense.isIncome ? null : _inBudget,
         );
+    if (others > 0) {
+      messenger.showSnackBar(SnackBar(
+        content: Text('Also labeled $others more '
+            '${others == 1 ? 'payment' : 'payments'} to $merchant'),
+      ));
+    }
     if (mounted) Navigator.pop(context);
   }
 

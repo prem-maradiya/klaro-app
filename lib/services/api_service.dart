@@ -137,9 +137,28 @@ class ApiService {
   /// Backend expenses, optionally for one month (YYYY-MM, IST-bucketed).
   /// Null when unreachable — callers must NOT treat that as "no expenses"
   /// (the pull-reconciler would otherwise delete everything locally).
-  Future<List<Expense>?> fetchExpenses({String? month, int limit = 500}) async {
+  /// The server's page-size cap for GET /expenses.
+  static const int maxPage = 1000;
+
+  /// Every expense on the account, fetched in pages of [maxPage]. Null if any
+  /// page fails — a partial history must never be mistaken for the whole one.
+  Future<List<Expense>?> fetchAllExpenses() async {
+    final all = <Expense>[];
+    for (var skip = 0;; skip += maxPage) {
+      final page = await fetchExpenses(limit: maxPage, skip: skip);
+      if (page == null) return null;
+      all.addAll(page);
+      if (page.length < maxPage) return all;
+    }
+  }
+
+  Future<List<Expense>?> fetchExpenses(
+      {String? month, int limit = 500, int skip = 0}) async {
     try {
-      final params = <String, String>{'limit': '$limit'};
+      final params = <String, String>{
+        'limit': '${limit.clamp(1, maxPage)}',
+        if (skip > 0) 'skip': '$skip',
+      };
       if (month != null) params['month'] = month;
       final uri = Uri.parse('$_baseUrl/expenses')
           .replace(queryParameters: params);
