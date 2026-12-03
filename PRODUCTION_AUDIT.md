@@ -16,18 +16,19 @@ Tick these as the app is finished. Ordered by priority. Detail for each is in th
 - [x] **2. In-app account deletion** — ✅ DONE (2026-06-23). `DELETE /account` wipes all four user tables in one txn + deletes the Supabase auth record via the admin API; Settings → Danger zone has a typed-DELETE confirm that also clears local data and signs out. 4 tests, deployed & verified. *Remaining: set `SUPABASE_SERVICE_ROLE_KEY` in Vercel env so the auth record (not just the data) is removed.*
 - [ ] **3. Turn on monitoring** — ✅ code done (2026-12-03): `api_service.dart` reports 5xx (scrubbed route) and non-offline errors to Sentry. *Remaining (user): create a free Sentry project and set the 3 DSNs (app `--dart-define=SENTRY_DSN`, Vercel `SENTRY_DSN`, `VITE_SENTRY_DSN`).*
 - [ ] **4. Effective rate limiting** — `memory://` is per-instance on serverless → ineffective. Move to Upstash Redis `storage_uri`.
-- [ ] **5. Build & verify the `play` AAB** — confirm zero SMS perms via `aapt`; create the Play Console account.
+- [ ] **5. Build & verify the `play` AAB** — ✅ code done (2026-12-03): `app-play-release.aab` builds, signed with the upload key (CN=Prem Maradiya); `aapt` shows no SMS, boot or battery permissions. `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` also dropped from the full build (Play-restricted) — Klaro opens the battery settings list instead. *Remaining (user): create the Play Console account.*
 - [x] **6. Input caps** — ✅ DONE (2026-12-03). `max_length` on every expense text field (mirrors DB columns → 422 not 500); `/expenses` `1≤limit≤1000`, `skip≥0`; app restore pages through. Tested.
 - [x] **7. Cleartext traffic** — ✅ DONE (2026-12-03). network-security-config: release = HTTPS only except localhost; debug allows LAN. Verified on device.
 
 ### 🟡 Recommended (quality / scale)
 - [x] **8. Fix "Other 90%" categorization** — ✅ DONE (2026-12-03): on-device MerchantClassifier (brands/keywords with word-boundary matching, people → Personal, own accounts → Transfer out of budget, learns per payee, one label clears repeats). Real history: 15% → ~80% labeled; phone backlog 128 → 23. Server categorizer fixed too ("vi" was filing people as Bills). ~~old: — verify `GROQ_API_KEY` is set in prod; ensure the AI fallback actually runs on import; expand brand DB. *(highest-leverage UX fix)*~~
 - [x] **9. Remove dead "API key" field** — ✅ DONE (2026-12-03), plus fixed Test connection (sent no JWT, always failed); server address now under a collapsed Advanced section.
-- [ ] **10. Window/cache `/recurring`** (loads all rows in memory); add a `(user_id, date)` composite index.
+- [x] **10. Window `/recurring`** — ✅ DONE (2026-12-03): query bounded to ~3 years (same results), `(user_id, date)` index added via startup migration; deployed READY.
 - [x] **11. ~~Right-size the AI model~~** — N/A: the AI fallback was removed (2026-07-18). ~~ — `llama-3.1-8b-instant` for categorize, 70B only for SMS extraction; cache normalized-SMS → result.~~
-- [ ] **12. Add CI** — app ✅ (`ci.yml` exists); dashboard still has none.
+- [x] **12. Add CI** — ✅ DONE (2026-12-03): dashboard `ci.yml` (npm ci, lint, build) — first run green; fixed 3 React-hooks lint errors incl. a stale-response race in BudgetsCard.
 - [x] **13. Lower DB pool defaults** — ✅ DONE (2026-12-03): 2/3.
 - [x] **14. Permission-priming screen** — ✅ DONE (2026-12-03): `DataDisclosureScreen` (Play prominent disclosure) before SMS/contacts prompts; back ≠ consent; tested.
+- [x] **16. Accessibility pass** — ✅ DONE (2026-12-03): text colours meet WCAG AA, primary buttons labelled + 48dp, `accessibility_test.dart` guards it.
 - [x] **15. `categorizer.py` docstring** — N/A: rewritten when the AI was removed; it now documents the local-only layers.
 
 ### 🟢 Future
@@ -134,7 +135,7 @@ Tick these as the app is finished. Ordered by priority. Detail for each is in th
 | DR / runbook | ✅ `RUNBOOK.md` | `Verified` |
 | Privacy / ToS | ✅ Hosted (but content inaccurate — §1/§5) | `Verified` |
 | Support channel | ✅ mailto | `Verified` |
-| CI | 🟡 Backend only; **app & dashboard none** | `Verified` |
+| CI | ✅ Backend, app and dashboard | `Verified` |
 
 ## 10. Store Readiness — not ready
 
