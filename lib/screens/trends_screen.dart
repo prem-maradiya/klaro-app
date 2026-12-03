@@ -108,12 +108,15 @@ class _SummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final pct = momPct;
     final up = (pct ?? 0) >= 0;
-    final deltaColor = up ? Klaro.alert : Klaro.positive;
+    // Everything on this card is white: orange/green and faded white on the
+    // violet-blue gradient fell below readable contrast (WCAG AA). The arrow
+    // and the +/− sign carry the direction instead of colour alone.
+    const deltaColor = Colors.white;
 
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: Klaro.gradient,
+        gradient: Klaro.buttonGradient,
         borderRadius: BorderRadius.circular(Klaro.radiusLg),
       ),
       child: Column(
@@ -121,7 +124,7 @@ class _SummaryCard extends StatelessWidget {
         children: [
           const Text(
             'This month so far',
-            style: TextStyle(color: Colors.white70, fontSize: 12.5),
+            style: TextStyle(color: Colors.white, fontSize: 12.5),
           ),
           const SizedBox(height: 4),
           Text(
@@ -164,17 +167,14 @@ class _SummaryCard extends StatelessWidget {
                         ? 'No spend in the first $sameDays '
                             '${sameDays == 1 ? 'day' : 'days'} of last month'
                         : 'No prior month to compare',
-                    style: const TextStyle(
-                      color: Colors.white60,
-                      fontSize: 12.5,
-                    ),
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5),
                   ),
                 ),
               const SizedBox(width: 8),
               if (avg != null)
                 Text(
                   'Avg ${TrendsScreen._money(avg!)}/mo',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
                 ),
             ],
           ),

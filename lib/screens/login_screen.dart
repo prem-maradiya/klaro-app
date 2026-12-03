@@ -30,11 +30,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _snack(String msg, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg, style: const TextStyle(color: Klaro.text)),
-      backgroundColor: Klaro.raised,
-      behavior: SnackBarBehavior.floating,
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg, style: const TextStyle(color: Klaro.text)),
+        backgroundColor: Klaro.raised,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _submit() async {
@@ -99,7 +101,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Image.asset('assets/brand/klaro_mark.png', width: 72, height: 72),
+                    Image.asset(
+                      'assets/brand/klaro_mark.png',
+                      width: 72,
+                      height: 72,
+                    ),
                     const SizedBox(height: 18),
                     Text(
                       _signUp ? 'Create your account' : 'Welcome back',
@@ -117,7 +123,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           ? 'Track your spending, automatically.'
                           : 'Sign in to your Klaro account.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Klaro.textMuted, fontSize: 13),
+                      style: const TextStyle(
+                        color: Klaro.textMuted,
+                        fontSize: 13,
+                      ),
                     ),
                     const SizedBox(height: 28),
                     _field(
@@ -125,9 +134,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       hint: 'Email',
                       icon: Icons.mail_outline,
                       keyboardType: TextInputType.emailAddress,
-                      validator: (v) => (v == null || !v.contains('@'))
-                          ? 'Enter a valid email'
-                          : null,
+                      validator:
+                          (v) =>
+                              (v == null || !v.contains('@'))
+                                  ? 'Enter a valid email'
+                                  : null,
                     ),
                     const SizedBox(height: 12),
                     _field(
@@ -135,10 +146,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       hint: 'Password',
                       icon: Icons.lock_outline,
                       obscure: _obscure,
-                      validator: (v) => (v == null || v.length < 6)
-                          ? 'At least 6 characters'
-                          : null,
+                      validator:
+                          (v) =>
+                              (v == null || v.length < 6)
+                                  ? 'At least 6 characters'
+                                  : null,
                       suffix: IconButton(
+                        tooltip: _obscure ? 'Show password' : 'Hide password',
                         icon: Icon(
                           _obscure ? Icons.visibility_off : Icons.visibility,
                           color: Klaro.textFaint,
@@ -152,21 +166,34 @@ class _LoginScreenState extends State<LoginScreen> {
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: _busy ? null : _forgot,
-                          child: const Text('Forgot password?',
-                              style: TextStyle(color: Klaro.violetLt, fontSize: 12.5)),
+                          child: const Text(
+                            'Forgot password?',
+                            style: TextStyle(
+                              color: Klaro.violetLt,
+                              fontSize: 12.5,
+                            ),
+                          ),
                         ),
                       ),
                     const SizedBox(height: 8),
                     _primaryButton(),
                     const SizedBox(height: 16),
-                    Row(children: const [
-                      Expanded(child: Divider(color: Klaro.line)),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10),
-                        child: Text('or', style: TextStyle(color: Klaro.textFaint, fontSize: 12)),
-                      ),
-                      Expanded(child: Divider(color: Klaro.line)),
-                    ]),
+                    Row(
+                      children: const [
+                        Expanded(child: Divider(color: Klaro.line)),
+                        Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 10),
+                          child: Text(
+                            'or',
+                            style: TextStyle(
+                              color: Klaro.textFaint,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        Expanded(child: Divider(color: Klaro.line)),
+                      ],
+                    ),
                     const SizedBox(height: 16),
                     _googleButton(),
                     const SizedBox(height: 22),
@@ -174,15 +201,26 @@ class _LoginScreenState extends State<LoginScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          _signUp ? 'Already have an account?' : "New to Klaro?",
-                          style: const TextStyle(color: Klaro.textMuted, fontSize: 13),
+                          _signUp
+                              ? 'Already have an account?'
+                              : "New to Klaro?",
+                          style: const TextStyle(
+                            color: Klaro.textMuted,
+                            fontSize: 13,
+                          ),
                         ),
                         TextButton(
-                          onPressed: _busy ? null : () => setState(() => _signUp = !_signUp),
+                          onPressed:
+                              _busy
+                                  ? null
+                                  : () => setState(() => _signUp = !_signUp),
                           child: Text(
                             _signUp ? 'Sign in' : 'Create account',
                             style: const TextStyle(
-                                color: Klaro.violetLt, fontSize: 13, fontWeight: FontWeight.w600),
+                              color: Klaro.violetLt,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],
@@ -238,7 +276,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _primaryButton() {
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: Klaro.gradient,
+        gradient: Klaro.buttonGradient,
         borderRadius: BorderRadius.circular(Klaro.radiusMd),
       ),
       child: ElevatedButton(
@@ -247,17 +285,28 @@ class _LoginScreenState extends State<LoginScreen> {
           backgroundColor: Colors.transparent,
           shadowColor: Colors.transparent,
           padding: const EdgeInsets.symmetric(vertical: 15),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Klaro.radiusMd)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Klaro.radiusMd),
+          ),
         ),
-        child: _busy
-            ? const SizedBox(
-                width: 20, height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-            : Text(
-                _signUp ? 'Create account' : 'Sign in',
-                style: const TextStyle(
-                    color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
-              ),
+        child:
+            _busy
+                ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+                : Text(
+                  _signUp ? 'Create account' : 'Sign in',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
       ),
     );
   }
@@ -266,12 +315,20 @@ class _LoginScreenState extends State<LoginScreen> {
     return OutlinedButton.icon(
       onPressed: _busy ? null : _google,
       icon: const Icon(Icons.g_mobiledata, color: Klaro.text, size: 28),
-      label: const Text('Continue with Google',
-          style: TextStyle(color: Klaro.text, fontSize: 14, fontWeight: FontWeight.w500)),
+      label: const Text(
+        'Continue with Google',
+        style: TextStyle(
+          color: Klaro.text,
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(vertical: 13),
         side: const BorderSide(color: Klaro.line),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Klaro.radiusMd)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Klaro.radiusMd),
+        ),
       ),
     );
   }

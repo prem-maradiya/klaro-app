@@ -26,8 +26,11 @@ abstract final class Klaro {
 
   // ---- Text ----
   static const text = Color(0xFFECEAF7); // primary
-  static const textMuted = Color(0xFF8D8AA8); // secondary
-  static const textFaint = Color(0xFF5B5B73); // tertiary / disabled
+  // Both pass WCAG AA (4.5:1) for body text on ink, surface and raised;
+  // textMuted also on overlay (sheets). textFaint was 0xFF5B5B73 (2.8:1 on
+  // cards), which made captions and hints hard to read in daylight.
+  static const textMuted = Color(0xFF928FAD); // secondary
+  static const textFaint = Color(0xFF82829C); // tertiary / disabled
 
   // ---- Gradient (brand signature, ~132deg) ----
   // Only on: primary buttons, the logo/splash, progress accents — never behind
@@ -36,6 +39,15 @@ abstract final class Klaro {
     begin: Alignment(-0.74, -1.0),
     end: Alignment(0.74, 1.0),
     colors: [violet, blue],
+  );
+
+  /// The brand gradient one step deeper, for primary buttons: white label text
+  /// on [gradient] is only 3.8-4.4:1, below WCAG AA (4.5:1). These stops give
+  /// 4.9-5.4:1 and look the same at a glance.
+  static const buttonGradient = LinearGradient(
+    begin: Alignment(-0.74, -1.0),
+    end: Alignment(0.74, 1.0),
+    colors: [Color(0xFF6A4CF0), Color(0xFF3B66EB)],
   );
 
   // ---- Radius ----
@@ -61,14 +73,13 @@ abstract final class Klaro {
     double size = 16,
     FontWeight weight = FontWeight.w500,
     Color color = text,
-  }) =>
-      TextStyle(
-        fontFamily: mono,
-        fontSize: size,
-        fontWeight: weight,
-        color: color,
-        letterSpacing: -0.3,
-      );
+  }) => TextStyle(
+    fontFamily: mono,
+    fontSize: size,
+    fontWeight: weight,
+    color: color,
+    letterSpacing: -0.3,
+  );
 
   // ---- Category accents (harmonized with the web dashboard palette) ----
   static const Map<String, Color> _categoryColors = {
@@ -166,7 +177,9 @@ abstract final class Klaro {
             fontFamily: sans,
             fontSize: 12,
             fontWeight:
-                s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500,
+                s.contains(WidgetState.selected)
+                    ? FontWeight.w600
+                    : FontWeight.w500,
             color: s.contains(WidgetState.selected) ? text : textMuted,
           ),
         ),
@@ -186,8 +199,11 @@ abstract final class Klaro {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: overlay,
-        contentTextStyle:
-            const TextStyle(fontFamily: sans, fontSize: 13.5, color: text),
+        contentTextStyle: const TextStyle(
+          fontFamily: sans,
+          fontSize: 13.5,
+          color: text,
+        ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusMd),
