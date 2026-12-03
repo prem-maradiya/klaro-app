@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../config/klaro_links.dart';
 import '../providers/expense_provider.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
+import '../services/battery_settings.dart';
 import '../services/device_capabilities.dart';
 import '../services/health_check.dart';
 import '../theme/klaro.dart';
@@ -501,6 +503,23 @@ class _HealthRow extends StatelessWidget {
                       style: TextStyle(
                           color: color, fontSize: 11.5, height: 1.35)),
                 ],
+                if (check.action != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: color,
+                        side: BorderSide(color: color.withValues(alpha: 0.5)),
+                      ),
+                      onPressed: () => switch (check.action!) {
+                        HealthFixAction.appSettings => openAppSettings(),
+                        HealthFixAction.batterySettings =>
+                          BatterySettings.openSettings(),
+                      },
+                      child: const Text('Open settings'),
+                    ),
+                  ),
               ],
             ),
           ),

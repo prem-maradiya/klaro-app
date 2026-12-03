@@ -25,6 +25,16 @@ enum HealthStatus {
   problem,
 }
 
+/// A settings screen the app can open to fix a check, so the user does not
+/// have to hunt for it.
+enum HealthFixAction {
+  /// Klaro's own page in the phone settings (permissions, notifications).
+  appSettings,
+
+  /// The phone's battery-optimisation list.
+  batterySettings,
+}
+
 /// One line in the health report.
 @immutable
 class HealthCheck {
@@ -33,6 +43,7 @@ class HealthCheck {
     required this.detail,
     required this.status,
     this.fix,
+    this.action,
   });
 
   final String title;
@@ -43,6 +54,9 @@ class HealthCheck {
 
   /// What the user can do about it, when there is something.
   final String? fix;
+
+  /// Where the fix can be done, when the app can take the user there.
+  final HealthFixAction? action;
 }
 
 /// What the health report needs to know about the device and the app.
@@ -108,6 +122,7 @@ class HealthReport {
             : 'Klaro cannot read your bank messages, so payments will not be '
                 'logged automatically.',
         fix: smsOk ? null : 'Allow SMS access for Klaro in your phone settings.',
+        action: smsOk ? null : HealthFixAction.appSettings,
       ));
 
       // Only meaningful once SMS access exists — otherwise it is noise on top
@@ -124,6 +139,7 @@ class HealthReport {
           fix: bgOk
               ? null
               : 'Allow background activity for Klaro in your battery settings.',
+          action: bgOk ? null : HealthFixAction.batterySettings,
         ));
       }
     }
@@ -138,6 +154,7 @@ class HealthReport {
           : 'Notifications are switched off, so budget warnings will never '
               'reach you — even when you go over.',
       fix: notifOk ? null : 'Turn on notifications for Klaro.',
+      action: notifOk ? null : HealthFixAction.appSettings,
     ));
 
     // --- Sync -------------------------------------------------------------

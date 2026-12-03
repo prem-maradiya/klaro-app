@@ -13,6 +13,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../config/build_config.dart';
 import 'api_service.dart';
 import 'auth_service.dart';
+import 'battery_settings.dart';
 import 'health_check.dart';
 
 class DeviceCapabilities implements HealthProbe {
@@ -40,7 +41,7 @@ class DeviceCapabilities implements HealthProbe {
 
   @override
   Future<bool> get backgroundAllowed =>
-      Permission.ignoreBatteryOptimizations.isGranted;
+      BatterySettings.isIgnoringOptimizations();
 
   @override
   bool get signedIn => AuthService.instance.isSignedIn;

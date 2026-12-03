@@ -60,6 +60,22 @@ void main() {
     });
   });
 
+  group('fixes the app can open for the user', () {
+    test('each fixable check points at the right settings screen', () async {
+      final r = await report(FakeProbe(
+          sms: true, background: false, notifications: false));
+      expect(find(r, 'while closed').action, HealthFixAction.batterySettings);
+      expect(find(r, 'Alerts').action, HealthFixAction.appSettings);
+      final noSms = await report(FakeProbe(sms: false));
+      expect(find(noSms, 'bank messages').action, HealthFixAction.appSettings);
+    });
+
+    test('healthy checks offer no button', () async {
+      final r = await report(FakeProbe());
+      expect(r.checks.every((c) => c.action == null), isTrue);
+    });
+  });
+
   group('the failures that used to be invisible', () {
     test('blocked SMS access is called a problem, not left silent', () async {
       final r = await report(FakeProbe(sms: false));

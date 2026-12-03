@@ -8,8 +8,8 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
 
-    <!-- Keep the app alive to catch SMS in the background (Vivo battery killing) -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- No REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: Play restricts it. Klaro opens
+         the battery settings list instead (MainActivity.kt, klaro/battery). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application>

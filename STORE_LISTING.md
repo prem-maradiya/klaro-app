@@ -98,7 +98,6 @@ SMS arriving and being logged.
 | `READ_CONTACTS` | Optional. When a payment goes to a saved contact, show their saved name and file it as Personal. The contact list is read on the phone and never uploaded; only the matched payee name is stored with that one transaction. |
 | `POST_NOTIFICATIONS` | Alert on a newly captured transaction or a budget threshold. |
 | `RECEIVE_BOOT_COMPLETED` | Re-arm the SMS listener after a reboot so transactions aren't missed. |
-| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Keep SMS capture alive on phones that kill background apps. ⚠️ Also a Play-restricted permission — if review questions it, drop it and open `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` instead (needs no permission). |
 | `INTERNET` | Sync the parsed transactions to the user's Klaro account (HTTPS only; release builds refuse plain HTTP). |
 
 Both SMS and contacts are requested only after an in-app prominent disclosure

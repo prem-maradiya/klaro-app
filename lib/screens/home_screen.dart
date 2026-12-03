@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/build_config.dart';
 import '../models/expense.dart';
 import '../providers/expense_provider.dart';
+import '../services/battery_settings.dart';
 import '../services/budget_service.dart';
 import '../theme/klaro.dart';
 import '../widgets/add_expense_sheet.dart';
@@ -112,10 +113,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!kSmsEnabled || !await Permission.sms.isGranted) return;
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool('battery_opt_asked') == true) return;
+    if (await BatterySettings.isIgnoringOptimizations()) return;
     await prefs.setBool('battery_opt_asked', true);
-    if (!await Permission.ignoreBatteryOptimizations.isGranted) {
-      await Permission.ignoreBatteryOptimizations.request();
-    }
+    if (!mounted) return;
+    // Explain first, then send the user to the phone's own battery list,
+    // where they choose. (Play restricts the one-tap system prompt.)
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Catch payments while Klaro is closed'),
+        content: const Text(
+          'Some phones stop apps running in the background to save battery. '
+          'If that happens, payments only show up the next time you open '
+          'Klaro.\n\nTo prevent it, find Klaro on the next screen and choose '
+          '"Don\'t optimise" (or "Allow background activity").',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Not now'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Open settings'),
+          ),
+        ],
+      ),
+    );
+    if (open == true) await BatterySettings.openSettings();
   }
 
   @override
