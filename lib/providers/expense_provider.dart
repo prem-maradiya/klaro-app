@@ -184,6 +184,35 @@ class ExpenseProvider extends ChangeNotifier {
     return [for (final m in months) (month: m, total: totals[key(m)]!)];
   }
 
+  /// This month's spend so far against last month's spend over the SAME days
+  /// (day 1 up to today's day-of-month), for a fair "vs last month" figure.
+  ///
+  /// Comparing a month in progress with a whole finished month made the Trends
+  /// tab report a huge drop every early-month: on Dec 3 it read "−80% vs last
+  /// month" because three days were set against thirty. When last month is
+  /// shorter (Mar 31 vs Feb), the comparison window is clamped to its length.
+  /// Same filters as [monthlySpend]. [now] is injectable for tests.
+  ({double current, double previous, int days}) spendVsSameDaysLastMonth(
+      {DateTime? now}) {
+    final t = now ?? DateTime.now();
+    final lastMonthLength = DateTime(t.year, t.month, 0).day;
+    final days = t.day < lastMonthLength ? t.day : lastMonthLength;
+    final prevMonth = DateTime(t.year, t.month - 1, 1);
+    var current = 0.0, previous = 0.0;
+    for (final e in _expenses) {
+      if (e.isIncome || !e.inBudget) continue;
+      final d = e.date;
+      if (d.year == t.year && d.month == t.month && !d.isAfter(t)) {
+        current += e.amount;
+      } else if (d.year == prevMonth.year &&
+          d.month == prevMonth.month &&
+          d.day <= days) {
+        previous += e.amount;
+      }
+    }
+    return (current: current, previous: previous, days: days);
+  }
+
   /// Bucket for spend Klaro hasn't categorized yet. A distinct slice rather than
   /// lumping it into "Other" (a real category the user can pick), so the donut
   /// still adds up to the headline AND the gap is visible enough to act on.

@@ -16,50 +16,75 @@ class TrendsScreen extends StatelessWidget {
 
   /// Compact form for bar labels: ₹12.3k above a thousand, else the round value.
   static String _compact(double v) =>
-      v >= 1000 ? '₹${(v / 1000).toStringAsFixed(v >= 10000 ? 0 : 1)}k' : '₹${v.round()}';
+      v >= 1000
+          ? '₹${(v / 1000).toStringAsFixed(v >= 10000 ? 0 : 1)}k'
+          : '₹${v.round()}';
 
   @override
   Widget build(BuildContext context) {
-    final data = context.watch<ExpenseProvider>().monthlySpend(count: 6);
+    final provider = context.watch<ExpenseProvider>();
+    final data = provider.monthlySpend(count: 6);
     final totals = [for (final m in data) m.total];
     final maxV = totals.fold<double>(0, (a, b) => a > b ? a : b);
     final current = data.isEmpty ? 0.0 : data.last.total;
-    final prev = data.length >= 2 ? data[data.length - 2].total : 0.0;
-    final avg = totals.isEmpty ? 0.0 : totals.reduce((a, b) => a + b) / totals.length;
     final hasAny = maxV > 0;
 
-    // For spending, a rise is "bad" (alert) and a drop is "good" (positive).
-    double? momPct = prev > 0 ? (current - prev) / prev * 100 : null;
+    // Fair month-over-month: this month so far vs the same days of last month,
+    // not vs all of last month (which made every early-month look like a crash).
+    final pace = provider.spendVsSameDaysLastMonth();
+    final double? momPct =
+        pace.previous > 0
+            ? (pace.current - pace.previous) / pace.previous * 100
+            : null;
+
+    // Average over finished months that have data. The month in progress is
+    // partial, and months before the user's history began are zero — both
+    // dragged the old average down.
+    final finished = [
+      for (final t in totals.take(totals.isEmpty ? 0 : totals.length - 1))
+        if (t > 0) t,
+    ];
+    final double? avg =
+        finished.isEmpty
+            ? null
+            : finished.reduce((a, b) => a + b) / finished.length;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Spending trends')),
-      body: !hasAny
-          ? const _EmptyTrends()
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _SummaryCard(
-                  current: current,
-                  momPct: momPct,
-                  avg: avg,
-                  months: data.length,
-                ),
-                const SizedBox(height: 16),
-                _ChartCard(data: data, maxV: maxV),
-                const SizedBox(height: 16),
-                _MonthList(data: data, maxV: maxV),
-                const SizedBox(height: 12),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    'Spend only (income excluded). The current month is still in '
-                    'progress, so its bar will keep growing.',
-                    style: TextStyle(
-                        color: Klaro.textFaint, fontSize: 11.5, height: 1.4),
+      body:
+          !hasAny
+              ? const _EmptyTrends()
+              : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  _SummaryCard(
+                    current: current,
+                    momPct: momPct,
+                    sameDays: pace.days,
+                    lastMonthHadSpend:
+                        data.length >= 2 && data[data.length - 2].total > 0,
+                    avg: avg,
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(height: 16),
+                  _ChartCard(data: data, maxV: maxV),
+                  const SizedBox(height: 16),
+                  _MonthList(data: data, maxV: maxV, currentPct: momPct),
+                  const SizedBox(height: 12),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      'Spend only (income excluded). The current month is still in '
+                      'progress, so its bar will keep growing — its % compares '
+                      'against the same days of last month.',
+                      style: TextStyle(
+                        color: Klaro.textFaint,
+                        fontSize: 11.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
     );
   }
 }
@@ -68,14 +93,16 @@ class _SummaryCard extends StatelessWidget {
   const _SummaryCard({
     required this.current,
     required this.momPct,
+    required this.sameDays,
+    required this.lastMonthHadSpend,
     required this.avg,
-    required this.months,
   });
 
   final double current;
   final double? momPct;
-  final double avg;
-  final int months;
+  final int sameDays;
+  final bool lastMonthHadSpend;
+  final double? avg;
 
   @override
   Widget build(BuildContext context) {
@@ -99,30 +126,56 @@ class _SummaryCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             TrendsScreen._money(current),
-            style: Klaro.figures(size: 30, weight: FontWeight.w600, color: Colors.white),
+            style: Klaro.figures(
+              size: 30,
+              weight: FontWeight.w600,
+              color: Colors.white,
+            ),
           ),
           const SizedBox(height: 10),
           Row(
             children: [
               if (pct != null) ...[
-                Icon(up ? Icons.trending_up : Icons.trending_down,
-                    size: 16, color: deltaColor),
+                Icon(
+                  up ? Icons.trending_up : Icons.trending_down,
+                  size: 16,
+                  color: deltaColor,
+                ),
                 const SizedBox(width: 4),
-                Text(
-                  '${up ? '+' : '−'}${pct.abs().toStringAsFixed(0)}% vs last month',
-                  style: TextStyle(
-                      color: deltaColor, fontSize: 12.5, fontWeight: FontWeight.w600),
+                Expanded(
+                  child: Text(
+                    '${up ? '+' : '−'}${pct.abs().toStringAsFixed(0)}% vs '
+                    'first $sameDays ${sameDays == 1 ? 'day' : 'days'} '
+                    'of last month',
+                    style: TextStyle(
+                      color: deltaColor,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
+                const SizedBox(width: 8),
               ] else
-                const Text(
-                  'No prior month to compare',
-                  style: TextStyle(color: Colors.white60, fontSize: 12.5),
+                Expanded(
+                  child: Text(
+                    // Last month has data but nothing in the comparison window —
+                    // say so, rather than claiming there's no prior month.
+                    lastMonthHadSpend
+                        ? 'No spend in the first $sameDays '
+                            '${sameDays == 1 ? 'day' : 'days'} of last month'
+                        : 'No prior month to compare',
+                    style: const TextStyle(
+                      color: Colors.white60,
+                      fontSize: 12.5,
+                    ),
+                  ),
                 ),
-              const Spacer(),
-              Text(
-                'Avg ${TrendsScreen._money(avg)}/mo',
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
+              const SizedBox(width: 8),
+              if (avg != null)
+                Text(
+                  'Avg ${TrendsScreen._money(avg!)}/mo',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
             ],
           ),
         ],
@@ -155,7 +208,10 @@ class _ChartCard extends StatelessWidget {
             child: Text(
               'Last 6 months',
               style: TextStyle(
-                  color: Klaro.text, fontSize: 14, fontWeight: FontWeight.w600),
+                color: Klaro.text,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           SizedBox(
@@ -235,10 +291,18 @@ class _Bar extends StatelessWidget {
 }
 
 class _MonthList extends StatelessWidget {
-  const _MonthList({required this.data, required this.maxV});
+  const _MonthList({
+    required this.data,
+    required this.maxV,
+    required this.currentPct,
+  });
 
   final List<MonthSpend> data;
   final double maxV;
+
+  /// The month in progress shows the same-days comparison instead of a
+  /// partial-vs-whole-month one.
+  final double? currentPct;
 
   @override
   Widget build(BuildContext context) {
@@ -258,6 +322,7 @@ class _MonthList extends StatelessWidget {
               spend: rows[i],
               // Previous calendar month is the next item in this reversed list.
               prev: i + 1 < rows.length ? rows[i + 1].total : null,
+              pctOverride: i == 0 ? currentPct : null,
               maxV: maxV,
               isCurrent: i == 0,
               showDivider: i < rows.length - 1,
@@ -272,6 +337,7 @@ class _MonthRow extends StatelessWidget {
   const _MonthRow({
     required this.spend,
     required this.prev,
+    this.pctOverride,
     required this.maxV,
     required this.isCurrent,
     required this.showDivider,
@@ -279,6 +345,7 @@ class _MonthRow extends StatelessWidget {
 
   final MonthSpend spend;
   final double? prev;
+  final double? pctOverride;
   final double maxV;
   final bool isCurrent;
   final bool showDivider;
@@ -286,15 +353,21 @@ class _MonthRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = prev;
-    double? pct = (p != null && p > 0) ? (spend.total - p) / p * 100 : null;
+    final double? pct =
+        isCurrent
+            ? pctOverride
+            : (p != null && p > 0)
+            ? (spend.total - p) / p * 100
+            : null;
     final up = (pct ?? 0) >= 0;
     final frac = maxV > 0 ? (spend.total / maxV).clamp(0.0, 1.0) : 0.0;
 
     return Container(
       decoration: BoxDecoration(
-        border: showDivider
-            ? const Border(bottom: BorderSide(color: Klaro.line))
-            : null,
+        border:
+            showDivider
+                ? const Border(bottom: BorderSide(color: Klaro.line))
+                : null,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
       child: Row(
@@ -320,7 +393,9 @@ class _MonthRow extends StatelessWidget {
                 minHeight: 6,
                 backgroundColor: Klaro.raised,
                 valueColor: AlwaysStoppedAnimation(
-                  isCurrent ? Klaro.violetLt : Klaro.violet.withValues(alpha: 0.5),
+                  isCurrent
+                      ? Klaro.violetLt
+                      : Klaro.violet.withValues(alpha: 0.5),
                 ),
               ),
             ),
@@ -332,17 +407,18 @@ class _MonthRow extends StatelessWidget {
           ),
           SizedBox(
             width: 52,
-            child: pct == null
-                ? const SizedBox.shrink()
-                : Text(
-                    '${up ? '+' : '−'}${pct.abs().toStringAsFixed(0)}%',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: up ? Klaro.alert : Klaro.positive,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
+            child:
+                pct == null
+                    ? const SizedBox.shrink()
+                    : Text(
+                      '${up ? '+' : '−'}${pct.abs().toStringAsFixed(0)}%',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        color: up ? Klaro.alert : Klaro.positive,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
           ),
         ],
       ),
@@ -364,7 +440,10 @@ class _EmptyTrends extends StatelessWidget {
           'No spending yet',
           textAlign: TextAlign.center,
           style: TextStyle(
-              fontFamily: Klaro.display, fontSize: 17, color: Klaro.text),
+            fontFamily: Klaro.display,
+            fontSize: 17,
+            color: Klaro.text,
+          ),
         ),
         SizedBox(height: 8),
         Text(
