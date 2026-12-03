@@ -25,7 +25,12 @@ class ApiService {
   /// no-op unless the build was given a SENTRY_DSN.
   static void _reportUnexpected(Object e, StackTrace st) {
     if (_isOffline(e)) return;
-    Sentry.captureException(e, stackTrace: st);
+    // A FormatException quotes the text it failed on — here, an API response
+    // that may hold transactions. Report only that parsing failed.
+    final safe = e is FormatException
+        ? const FormatException('Unparseable API response')
+        : e;
+    Sentry.captureException(safe, stackTrace: st);
   }
 
   static bool _isOffline(Object e) =>
