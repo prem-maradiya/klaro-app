@@ -156,6 +156,27 @@ abstract final class Klaro {
           borderSide: const BorderSide(color: line),
         ),
       ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: ink,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: violet.withValues(alpha: 0.18),
+        height: 68,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (s) => TextStyle(
+            fontFamily: sans,
+            fontSize: 12,
+            fontWeight:
+                s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500,
+            color: s.contains(WidgetState.selected) ? text : textMuted,
+          ),
+        ),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (s) => IconThemeData(
+            size: 24,
+            color: s.contains(WidgetState.selected) ? violetLt : textMuted,
+          ),
+        ),
+      ),
       popupMenuTheme: PopupMenuThemeData(
         color: overlay,
         shape: RoundedRectangleBorder(

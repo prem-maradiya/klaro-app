@@ -18,9 +18,7 @@ import '../widgets/oneoff_sheet.dart';
 import '../widgets/spending_chart.dart';
 import 'budgets_screen.dart';
 import 'label_screen.dart';
-import 'recurring_screen.dart';
-import 'settings_screen.dart';
-import 'trends_screen.dart';
+import 'main_shell.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -132,40 +130,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     );
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.autorenew),
-            tooltip: 'Upcoming payments',
-            onPressed: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const RecurringScreen())),
-          ),
-          IconButton(
-            icon: const Icon(Icons.account_balance_wallet_outlined),
-            tooltip: 'Budgets',
-            onPressed: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const BudgetsScreen())),
-          ),
+          // Trends, Budgets, Upcoming and Settings live in the bottom bar
+          // (MainShell); only Home's own actions stay up here.
           PopupMenuButton<String>(
+            tooltip: 'Import transactions',
+            icon: const Icon(Icons.download_outlined),
             onSelected: (v) async {
               if (v == 'import') {
                 await _importInbox();
               } else if (v == 'import_text') {
                 await ImportTextSheet.show(context);
-              } else if (v == 'recurring') {
-                if (!mounted) return;
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const RecurringScreen()));
-              } else if (v == 'trends') {
-                if (!mounted) return;
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const TrendsScreen()));
-              } else if (v == 'budgets') {
-                if (!mounted) return;
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const BudgetsScreen()));
-              } else if (v == 'settings') {
-                if (!mounted) return;
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()));
               }
             },
             itemBuilder: (_) => [
@@ -175,12 +149,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     value: 'import', child: Text('Import from SMS inbox')),
               const PopupMenuItem(
                   value: 'import_text', child: Text('Import from text')),
-              const PopupMenuItem(
-                  value: 'recurring', child: Text('Upcoming payments')),
-              const PopupMenuItem(
-                  value: 'trends', child: Text('Spending trends')),
-              const PopupMenuItem(value: 'budgets', child: Text('Budgets')),
-              const PopupMenuItem(value: 'settings', child: Text('Settings')),
             ],
           ),
         ],
@@ -535,8 +503,14 @@ class _BudgetBar extends StatelessWidget {
     final color = over ? Klaro.danger : (near ? Klaro.alert : Klaro.violet);
 
     return GestureDetector(
-      onTap: () => Navigator.push(
-          context, MaterialPageRoute(builder: (_) => const BudgetsScreen())),
+      onTap: () {
+        // Budgets is a bottom-bar tab now: switch to it rather than stacking
+        // a second copy on top of Home.
+        if (!MainShell.showTab(context, MainShell.budgetsTab)) {
+          Navigator.push(context,
+              MaterialPageRoute(builder: (_) => const BudgetsScreen()));
+        }
+      },
       child: Padding(
         padding: const EdgeInsets.only(top: 10),
         child: Column(

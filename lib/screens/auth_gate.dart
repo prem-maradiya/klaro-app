@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/auth_service.dart';
-import 'home_screen.dart';
+import 'main_shell.dart';
 import 'login_screen.dart';
 
 /// Decides what the app shows based on auth state. Rebuilds on sign-in /
@@ -16,7 +16,7 @@ class AuthGate extends StatelessWidget {
       stream: AuthService.instance.onAuthStateChange,
       builder: (context, _) {
         return AuthService.instance.isSignedIn
-            ? const HomeScreen()
+            ? const MainShell()
             : const LoginScreen();
       },
     );
