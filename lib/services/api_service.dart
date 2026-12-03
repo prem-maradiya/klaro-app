@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/expense.dart';
 import '../models/recurring.dart';
@@ -12,6 +15,24 @@ enum ApiTestResult { ok, unauthorized, unreachable }
 class ApiService {
   static final ApiService instance = ApiService._();
   ApiService._();
+
+  final http.Client _client = ReportingClient(http.Client());
+
+  /// Errors used to vanish in `catch (_) {}` here: a server bug looked
+  /// exactly like being offline, so no one would ever hear about it. Being
+  /// offline is normal for a phone and stays silent; anything else (a
+  /// response the app can't parse, a bug in this file) goes to Sentry. A
+  /// no-op unless the build was given a SENTRY_DSN.
+  static void _reportUnexpected(Object e, StackTrace st) {
+    if (_isOffline(e)) return;
+    Sentry.captureException(e, stackTrace: st);
+  }
+
+  static bool _isOffline(Object e) =>
+      e is SocketException ||
+      e is TimeoutException ||
+      e is HandshakeException ||
+      e is http.ClientException;
 
   static const _prefsKey = 'backend_url';
   // Legacy: the single-tenant API took an X-API-Key. The multi-tenant API
@@ -77,32 +98,33 @@ class ApiService {
     final target =
         (url == null || url.trim().isEmpty) ? _baseUrl : _normalize(url);
     try {
-      final res = await http
+      final res = await _client
           .get(Uri.parse('$target/health'))
           .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return ApiTestResult.unreachable;
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       if (body['status'] != 'healthy') return ApiTestResult.unreachable;
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       return ApiTestResult.unreachable;
     }
     try {
-      final res = await http.get(
-        Uri.parse('$target/expenses?limit=1'),
-        headers: _headers,
-      ).timeout(const Duration(seconds: 8));
+      final res = await _client
+          .get(Uri.parse('$target/expenses?limit=1'), headers: _headers)
+          .timeout(const Duration(seconds: 8));
       if (res.statusCode == 401 || res.statusCode == 403) {
         return ApiTestResult.unauthorized;
       }
       return ApiTestResult.ok;
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       return ApiTestResult.unreachable;
     }
   }
 
   Future<Expense?> createExpense(Expense expense) async {
     try {
-      final res = await http
+      final res = await _client
           .post(
             Uri.parse('$_baseUrl/expenses'),
             headers: _headers,
@@ -116,7 +138,8 @@ class ApiService {
       if (res.statusCode == 201 || res.statusCode == 200) {
         return Expense.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
       }
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       // Backend not available — caller falls back to local storage
     }
     return null;
@@ -125,18 +148,16 @@ class ApiService {
   /// Delete an expense on the backend. Treats 404 as success (already gone).
   Future<bool> deleteExpense(int id) async {
     try {
-      final res = await http
+      final res = await _client
           .delete(Uri.parse('$_baseUrl/expenses/$id'), headers: _headers)
           .timeout(const Duration(seconds: 10));
       return res.statusCode == 204 || res.statusCode == 404;
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       return false;
     }
   }
 
-  /// Backend expenses, optionally for one month (YYYY-MM, IST-bucketed).
-  /// Null when unreachable — callers must NOT treat that as "no expenses"
-  /// (the pull-reconciler would otherwise delete everything locally).
   /// The server's page-size cap for GET /expenses.
   static const int maxPage = 1000;
 
@@ -144,7 +165,7 @@ class ApiService {
   /// page fails — a partial history must never be mistaken for the whole one.
   Future<List<Expense>?> fetchAllExpenses() async {
     final all = <Expense>[];
-    for (var skip = 0;; skip += maxPage) {
+    for (var skip = 0; ; skip += maxPage) {
       final page = await fetchExpenses(limit: maxPage, skip: skip);
       if (page == null) return null;
       all.addAll(page);
@@ -152,24 +173,36 @@ class ApiService {
     }
   }
 
-  Future<List<Expense>?> fetchExpenses(
-      {String? month, int limit = 500, int skip = 0}) async {
+  /// Backend expenses, optionally for one month (YYYY-MM, IST-bucketed).
+  /// Null when unreachable — callers must NOT treat that as "no expenses"
+  /// (the pull-reconciler would otherwise delete everything locally).
+  Future<List<Expense>?> fetchExpenses({
+    String? month,
+    int limit = 500,
+    int skip = 0,
+  }) async {
     try {
       final params = <String, String>{
         'limit': '${limit.clamp(1, maxPage)}',
         if (skip > 0) 'skip': '$skip',
       };
       if (month != null) params['month'] = month;
-      final uri = Uri.parse('$_baseUrl/expenses')
-          .replace(queryParameters: params);
-      final res =
-          await http.get(uri, headers: _headers).timeout(const Duration(seconds: 10));
+      final uri = Uri.parse(
+        '$_baseUrl/expenses',
+      ).replace(queryParameters: params);
+      final res = await _client
+          .get(uri, headers: _headers)
+          .timeout(const Duration(seconds: 10));
 
       if (res.statusCode == 200) {
         final list = jsonDecode(res.body) as List<dynamic>;
-        return list.map((e) => Expense.fromJson(e as Map<String, dynamic>)).toList();
+        return list
+            .map((e) => Expense.fromJson(e as Map<String, dynamic>))
+            .toList();
       }
-    } catch (_) {}
+    } catch (e, st) {
+      _reportUnexpected(e, st);
+    }
     return null;
   }
 
@@ -177,7 +210,7 @@ class ApiService {
   /// (distinct from an empty map, which means "no budgets set").
   Future<Map<String, double>?> fetchBudgets() async {
     try {
-      final res = await http
+      final res = await _client
           .get(Uri.parse('$_baseUrl/budgets'), headers: _headers)
           .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
@@ -187,13 +220,15 @@ class ApiService {
             (b['category'] as String): ((b['amount'] as num).toDouble()),
         };
       }
-    } catch (_) {}
+    } catch (e, st) {
+      _reportUnexpected(e, st);
+    }
     return null;
   }
 
   Future<bool> putBudget(String category, double amount) async {
     try {
-      final res = await http
+      final res = await _client
           .put(
             Uri.parse('$_baseUrl/budgets/$category'),
             headers: _headers,
@@ -201,7 +236,8 @@ class ApiService {
           )
           .timeout(const Duration(seconds: 10));
       return res.statusCode == 200;
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       return false;
     }
   }
@@ -209,11 +245,12 @@ class ApiService {
   /// Treats 404 as success (already gone), same as expense deletes.
   Future<bool> deleteBudget(String category) async {
     try {
-      final res = await http
+      final res = await _client
           .delete(Uri.parse('$_baseUrl/budgets/$category'), headers: _headers)
           .timeout(const Duration(seconds: 10));
       return res.statusCode == 204 || res.statusCode == 404;
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       return false;
     }
   }
@@ -223,14 +260,17 @@ class ApiService {
   /// an empty list, which means "nothing detected yet").
   Future<RecurringSummary?> fetchRecurring() async {
     try {
-      final res = await http
+      final res = await _client
           .get(Uri.parse('$_baseUrl/recurring'), headers: _headers)
           .timeout(const Duration(seconds: 12));
       if (res.statusCode == 200) {
         return RecurringSummary.fromJson(
-            jsonDecode(res.body) as Map<String, dynamic>);
+          jsonDecode(res.body) as Map<String, dynamic>,
+        );
       }
-    } catch (_) {}
+    } catch (e, st) {
+      _reportUnexpected(e, st);
+    }
     return null;
   }
 
@@ -238,7 +278,7 @@ class ApiService {
   /// this subscription"). Keyed server-side on the normalized merchant.
   Future<bool> dismissRecurring(String merchant) async {
     try {
-      final res = await http
+      final res = await _client
           .post(
             Uri.parse('$_baseUrl/recurring/dismiss'),
             headers: _headers,
@@ -246,7 +286,8 @@ class ApiService {
           )
           .timeout(const Duration(seconds: 10));
       return res.statusCode == 200;
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       return false;
     }
   }
@@ -254,14 +295,17 @@ class ApiService {
   /// Undo a dismissal — the payment can be re-detected again.
   Future<bool> restoreRecurring(String merchant) async {
     try {
-      final res = await http
+      final res = await _client
           .delete(
-            Uri.parse('$_baseUrl/recurring/dismiss/${Uri.encodeComponent(merchant)}'),
+            Uri.parse(
+              '$_baseUrl/recurring/dismiss/${Uri.encodeComponent(merchant)}',
+            ),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 10));
       return res.statusCode == 204;
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       return false;
     }
   }
@@ -271,11 +315,12 @@ class ApiService {
   /// confirms with the user first. Returns true on success (HTTP 200).
   Future<bool> deleteAccount() async {
     try {
-      final res = await http
+      final res = await _client
           .delete(Uri.parse('$_baseUrl/account'), headers: _headers)
           .timeout(const Duration(seconds: 20));
       return res.statusCode == 200;
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       return false;
     }
   }
@@ -288,7 +333,7 @@ class ApiService {
     bool? budgetReview,
   }) async {
     try {
-      final res = await http
+      final res = await _client
           .patch(
             Uri.parse('$_baseUrl/expenses/$id'),
             headers: _headers,
@@ -304,8 +349,45 @@ class ApiService {
           )
           .timeout(const Duration(seconds: 10));
       return res.statusCode == 200;
-    } catch (_) {
+    } catch (e, st) {
+      _reportUnexpected(e, st);
       return false;
     }
+  }
+}
+
+/// Reports server errors (HTTP 5xx) to Sentry without changing behaviour:
+/// callers still see the response and fall back as before. Only the method
+/// and a scrubbed path are sent — ids become {id} and the query string is
+/// dropped — never headers, bodies or amounts.
+class ReportingClient extends http.BaseClient {
+  ReportingClient(this._inner);
+  final http.Client _inner;
+
+  static const _routeWords = {'dismiss', 'status'};
+
+  /// The route with everything user-specific removed: only the first segment
+  /// and fixed route words survive; ids, categories and merchant names in the
+  /// path ("/recurring/dismiss/Netflix") become {x}; the query is dropped.
+  static String scrubPath(Uri url) {
+    final route = url.pathSegments
+        .asMap()
+        .entries
+        .map((e) =>
+            e.key == 0 || _routeWords.contains(e.value) ? e.value : '{x}')
+        .join('/');
+    return '/$route';
+  }
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final res = await _inner.send(request);
+    if (res.statusCode >= 500) {
+      Sentry.captureMessage(
+        'API ${res.statusCode} on ${request.method} ${scrubPath(request.url)}',
+        level: SentryLevel.error,
+      );
+    }
+    return res;
   }
 }
