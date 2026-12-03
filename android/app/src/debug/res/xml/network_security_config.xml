@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only (this file overrides src/main/res/xml in the debug
+     build type): allow plain HTTP anywhere, so a laptop server on home Wi-Fi
+     (http://192.168.x.x:8000) or the emulator host (10.0.2.2) works while
+     developing. Release builds use the strict main/ version. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

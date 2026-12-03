@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release builds: HTTPS everywhere. The production API (klaro-api.vercel.app)
+     is HTTPS-only, and an expense app must never send financial data over plain
+     HTTP. The one exception is the device itself, so a developer can still
+     point a release build at a laptop server through `adb reverse`
+     (http://localhost:8000) — that traffic never leaves the USB cable. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

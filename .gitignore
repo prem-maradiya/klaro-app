@@ -44,3 +44,7 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 test/fixtures/sms_corpus.json
+
+# Personal working files, not part of the app
+/Klaro_Feature_Strategy_Report.docx
+/linkedin_banner/

@@ -19,7 +19,6 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _urlCtrl;
-  late final TextEditingController _keyCtrl;
   bool _testing = false;
   ApiTestResult? _result; // null = untested
   bool _saved = false;
@@ -28,13 +27,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _urlCtrl = TextEditingController(text: ApiService.instance.baseUrl);
-    _keyCtrl = TextEditingController(text: ApiService.instance.apiKey);
   }
 
   @override
   void dispose() {
     _urlCtrl.dispose();
-    _keyCtrl.dispose();
     super.dispose();
   }
 
@@ -44,7 +41,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _result = null;
     });
     final result = await ApiService.instance
-        .testConnection(url: _urlCtrl.text, apiKey: _keyCtrl.text);
+        .testConnection(url: _urlCtrl.text);
     if (mounted) {
       setState(() {
         _testing = false;
@@ -55,11 +52,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _save() async {
     await ApiService.instance.setBaseUrl(_urlCtrl.text);
-    await ApiService.instance.setApiKey(_keyCtrl.text);
     if (mounted) {
       setState(() => _saved = true);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Backend settings saved')),
+        const SnackBar(content: Text('Sync server saved')),
       );
     }
   }
@@ -75,105 +71,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 20),
           const _HealthSection(),
           const SizedBox(height: 20),
-          const Text(
-            'Backend server',
-            style: TextStyle(
-              fontFamily: Klaro.display,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: Klaro.text,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Where the app sends your expenses. Use the cloud address '
-            '(https://klaro-api.vercel.app) to sync from anywhere, '
-            'your laptop’s address (http://192.168.1.5:8000) on home Wi-Fi, '
-            'or http://localhost:8000 when connected by USB cable.',
-            style: TextStyle(fontSize: 12.5, color: Klaro.textMuted),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _urlCtrl,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            onChanged: (_) => setState(() {
-              _result = null;
-              _saved = false;
-            }),
-            decoration: const InputDecoration(
-              labelText: 'Backend URL',
-              hintText: 'https://klaro-api.onrender.com',
-              prefixIcon: Icon(Icons.dns_outlined, color: Klaro.textMuted),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _keyCtrl,
-            autocorrect: false,
-            enableSuggestions: false,
-            obscureText: true,
-            onChanged: (_) => setState(() {
-              _result = null;
-              _saved = false;
-            }),
-            decoration: const InputDecoration(
-              labelText: 'API key',
-              hintText: 'Leave empty for a local server without one',
-              prefixIcon: Icon(Icons.key_outlined, color: Klaro.textMuted),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_result != null) _TestResultBanner(result: _result!),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _testing ? null : _test,
-                  icon: _testing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.wifi_tethering),
-                  label: Text(_testing ? 'Testing…' : 'Test connection'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+          // Developer-only: which server to sync with. Collapsed by default so
+          // a normal user never meets IP addresses or localhost — the cloud
+          // default is right for everyone who installs from the store.
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              iconColor: Klaro.textMuted,
+              collapsedIconColor: Klaro.textMuted,
+              title: const Text(
+                'Advanced · sync server',
+                style: TextStyle(
+                  fontFamily: Klaro.display,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Klaro.text,
+                ),
+              ),
+              subtitle: const Text(
+                'Only change this if you run your own Klaro server.',
+                style: TextStyle(fontSize: 12.5, color: Klaro.textMuted),
+              ),
+              children: [
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _urlCtrl,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  onChanged: (_) => setState(() {
+                    _result = null;
+                    _saved = false;
+                  }),
+                  decoration: const InputDecoration(
+                    labelText: 'Server address',
+                    hintText: ApiService.defaultUrl,
+                    prefixIcon:
+                        Icon(Icons.dns_outlined, color: Klaro.textMuted),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: KlaroButton(
-                  onPressed: _save,
-                  label: _saved ? 'Saved' : 'Save',
-                  icon: _saved ? Icons.check : Icons.save_outlined,
+                const SizedBox(height: 12),
+                if (_result != null) _TestResultBanner(result: _result!),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _testing ? null : _test,
+                        icon: _testing
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.wifi_tethering),
+                        label: Text(_testing ? 'Testing…' : 'Test connection'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: KlaroButton(
+                        onPressed: _save,
+                        label: _saved ? 'Saved' : 'Save',
+                        icon: _saved ? Icons.check : Icons.save_outlined,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Klaro.blue.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(Klaro.radiusMd),
-              border: Border.all(color: Klaro.blue.withValues(alpha: 0.25)),
-            ),
-            child: const Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_outline, size: 18, color: Klaro.blueLt),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Cloud setup: the API key is the API_KEY env var on the '
-                    'Vercel project (Settings → Environment Variables). For '
-                    'home Wi-Fi instead, run "ipconfig" on the laptop, use '
-                    'the IPv4 address + ":8000", and leave the key empty.',
-                    style: TextStyle(
-                        fontSize: 12, color: Klaro.blueLt, height: 1.4),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      _urlCtrl.text = ApiService.defaultUrl;
+                      _result = null;
+                      _saved = false;
+                    }),
+                    child: const Text('Reset to default'),
                   ),
                 ),
               ],
@@ -734,7 +712,7 @@ class _AccountCard extends StatelessWidget {
   }
 }
 
-/// Three-state connection test result: connected, key rejected, unreachable.
+/// Three-state connection test result: connected, sign-in rejected, unreachable.
 class _TestResultBanner extends StatelessWidget {
   const _TestResultBanner({required this.result});
   final ApiTestResult result;
@@ -745,18 +723,19 @@ class _TestResultBanner extends StatelessWidget {
       ApiTestResult.ok => (
           Klaro.positive,
           Icons.check_circle,
-          'Connected — backend reachable and the API key works.',
+          'Connected — the server is reachable and accepts your sign-in.',
         ),
       ApiTestResult.unauthorized => (
           Klaro.alert,
-          Icons.key_off_outlined,
-          'Backend reachable, but it rejected the API key. Check the key.',
+          Icons.lock_outline,
+          'Server reachable, but it did not accept your sign-in. '
+              'Sign out and sign in again.',
         ),
       ApiTestResult.unreachable => (
           Klaro.danger,
           Icons.error_outline,
-          'Could not reach the backend. Check the address, network, '
-              'and that the server is running.',
+          'Could not reach the server. Check the address and your '
+              'internet connection.',
         ),
     };
     return Container(

@@ -276,7 +276,10 @@ class _Body extends StatelessWidget {
                 ),
               ),
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            // Clear the floating + button (56dp + its 16dp margin + breathing
+            // room) — with only 24dp the last transaction sat permanently
+            // underneath it and could not be read or tapped.
+            const SliverToBoxAdapter(child: SizedBox(height: 96)),
           ],
         );
       },

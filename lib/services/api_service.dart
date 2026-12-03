@@ -5,8 +5,8 @@ import '../models/expense.dart';
 import '../models/recurring.dart';
 import 'auth_service.dart';
 
-/// Result of probing a backend: reachable + key OK, reachable but the key is
-/// rejected, or not reachable at all.
+/// Result of probing a backend: reachable and accepts this user's sign-in,
+/// reachable but rejects it (signed out / session expired), or not reachable.
 enum ApiTestResult { ok, unauthorized, unreachable }
 
 class ApiService {
@@ -14,6 +14,9 @@ class ApiService {
   ApiService._();
 
   static const _prefsKey = 'backend_url';
+  // Legacy: the single-tenant API took an X-API-Key. The multi-tenant API
+  // authenticates with the Supabase JWT alone, so the key is no longer sent;
+  // init() deletes any value an older build saved.
   static const _prefsKeyApiKey = 'api_key';
 
   // Production cloud API (multi-tenant, Supabase-backed). Overridable in
@@ -23,31 +26,23 @@ class ApiService {
   String _baseUrl = defaultUrl;
   String get baseUrl => _baseUrl;
 
-  String _apiKey = '';
-  String get apiKey => _apiKey;
-
-  /// Sent on every request. During the Phase 7 cutover we send BOTH:
-  ///  • Authorization: Bearer (Supabase JWT) — required by the multi-tenant API;
-  ///  • X-API-Key — used by the legacy single-tenant API.
-  /// Each backend ignores the header it doesn't use, so one build works against
-  /// either during the transition.
+  /// Sent on every request: the signed-in user's Supabase JWT.
   Map<String, String> get _headers {
     final token = AuthService.instance.accessToken;
     return {
       'Content-Type': 'application/json',
-      if (_apiKey.isNotEmpty) 'X-API-Key': _apiKey,
       if (token != null) 'Authorization': 'Bearer $token',
     };
   }
 
-  /// Load the saved backend URL + API key. Call once at startup.
+  /// Load the saved backend URL. Call once at startup.
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_prefsKey);
     if (saved != null && saved.trim().isNotEmpty) {
       _baseUrl = saved.trim();
     }
-    _apiKey = (prefs.getString(_prefsKeyApiKey) ?? '').trim();
+    await prefs.remove(_prefsKeyApiKey);
   }
 
   /// Persist and apply a new backend URL.
@@ -57,17 +52,14 @@ class ApiService {
     await prefs.setString(_prefsKey, _baseUrl);
   }
 
-  /// Persist and apply a new API key ('' = no auth).
-  Future<void> setApiKey(String key) async {
-    _apiKey = key.trim();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefsKeyApiKey, _apiKey);
-  }
-
   static String _normalize(String url) {
     var u = url.trim();
+    // No scheme typed: assume HTTPS (release builds block plain HTTP to
+    // anything but localhost), except for localhost itself where a dev
+    // server through `adb reverse` speaks plain HTTP.
     if (!u.startsWith('http://') && !u.startsWith('https://')) {
-      u = 'http://$u';
+      final local = u.startsWith('localhost') || u.startsWith('127.0.0.1');
+      u = local ? 'http://$u' : 'https://$u';
     }
     // strip trailing slash
     if (u.endsWith('/')) u = u.substring(0, u.length - 1);
@@ -75,12 +67,15 @@ class ApiService {
   }
 
   /// Probe a backend: /health checks reachability (never needs auth), then a
-  /// tiny authenticated request checks the API key. Pass [url]/[apiKey] to
-  /// test candidate values from the Settings screen without saving them.
-  Future<ApiTestResult> testConnection({String? url, String? apiKey}) async {
+  /// tiny request with the user's real auth headers checks that the server
+  /// accepts this sign-in. Pass [url] to test an address before saving it.
+  ///
+  /// This used to send only the legacy X-API-Key, never the JWT, so against
+  /// the multi-tenant API it always got a 401 and reported a rejected key —
+  /// the button could never succeed in production.
+  Future<ApiTestResult> testConnection({String? url}) async {
     final target =
         (url == null || url.trim().isEmpty) ? _baseUrl : _normalize(url);
-    final key = (apiKey ?? _apiKey).trim();
     try {
       final res = await http
           .get(Uri.parse('$target/health'))
@@ -94,10 +89,7 @@ class ApiService {
     try {
       final res = await http.get(
         Uri.parse('$target/expenses?limit=1'),
-        headers: {
-          'Content-Type': 'application/json',
-          if (key.isNotEmpty) 'X-API-Key': key,
-        },
+        headers: _headers,
       ).timeout(const Duration(seconds: 8));
       if (res.statusCode == 401 || res.statusCode == 403) {
         return ApiTestResult.unauthorized;
